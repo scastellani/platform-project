@@ -93,7 +93,7 @@ jobs:
       - name: image runs as non-root
         run: test "$(docker inspect -f '{{.Config.User}}' ledger:ci)" = "10001:10001"
       - name: trivy (fail on fixable HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ledger:ci
           severity: HIGH,CRITICAL
