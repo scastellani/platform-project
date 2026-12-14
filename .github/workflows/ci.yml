@@ -31,7 +31,7 @@ jobs:
       LEDGER_DATABASE_URL: postgresql+psycopg://ledger:ledger@localhost:5432/ledger_test
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with: { enable-cache: true }
       - run: uv sync --frozen
       - name: lint (incl. bandit security rules via ruff S)
@@ -48,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with: { enable-cache: true }
       - name: policy pack
         working-directory: policy
