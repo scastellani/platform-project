@@ -36,7 +36,7 @@ is RDS-managed in Secrets Manager, and deploys use GitHub OIDC (no stored keys).
 | Grafana dashboard as code | ✅ provisioned | `deploy/local/grafana/` |
 | Pulumi AWS program (VPC/RDS/ECS/ALB/ECR/OIDC) | 🟡 unit-tested with mocks; **not yet `pulumi up` against AWS** | `infra/tests/` |
 | CrossGuard policy pack | 🟡 rules unit-tested + run against the program's resources; not yet run via the CLI | `policy/tests/` |
-| CI (lint, audit, tests, promtool, Trivy, gitleaks) | 🟡 every step run locally; not yet run on GitHub | `.github/workflows/ci.yml` |
+| CI (lint, audit, tests, promtool, Trivy, gitleaks) | ✅ green on GitHub (PR #7); first run caught 2 bugs local runs couldn't | `.github/workflows/ci.yml` |
 | Deploy pipeline (OIDC, build-once-promote, prod gate, migrations task) | ⚪ written + actionlint-clean; needs AWS + repo settings | `.github/workflows/deploy*.yml`, [settings](docs/repo-settings.md) |
 
 ## Quick start (local, free)
