@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- CI: first run on GitHub. Fixed the Trivy step (`aquasecurity/trivy-action@0.28.0` no longer
+  resolves; tags are now `v`-prefixed) and pinned it to a commit SHA instead of a mutable tag.
+
 ## 2026-12-09: v0.1.0, platform foundation
 - Ledger service: accounts, sync transfers (one transaction, idempotent), DB-backed feature flags,
   system account so the ledger always balances.
