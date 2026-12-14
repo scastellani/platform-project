@@ -3,6 +3,8 @@
 ## Unreleased
 - CI: first run on GitHub. Fixed the Trivy step (`aquasecurity/trivy-action@0.28.0` no longer
   resolves; tags are now `v`-prefixed) and pinned it to a commit SHA instead of a mutable tag.
+- CI: gitleaks failed on pull requests with a 403 (it lists PR commits via the API); granted
+  `pull-requests: read` to that job only.
 
 ## 2026-12-09: v0.1.0, platform foundation
 - Ledger service: accounts, sync transfers (one transaction, idempotent), DB-backed feature flags,

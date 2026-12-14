@@ -105,6 +105,11 @@ jobs:
   secrets:
     name: secret scan
     runs-on: ubuntu-latest
+    # On pull_request, gitleaks-action lists the PR's commits via the API: needs pull-requests:read.
+    # Granted to this job only; everything else keeps the workflow-wide contents:read.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
