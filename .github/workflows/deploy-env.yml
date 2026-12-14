@@ -28,7 +28,7 @@ jobs:
           role-session-name: gha-${{ inputs.environment }}-${{ github.run_id }}
       - uses: aws-actions/amazon-ecr-login@v2
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: image, path: /tmp }
       - name: push image (immutable tag = git SHA)
         run: |
