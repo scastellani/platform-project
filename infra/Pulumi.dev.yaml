@@ -1,0 +1,16 @@
+# dev: cheapest shape that is still production-SHAPED (private RDS, SG-to-SG rules, etc).
+config:
+  aws:region: us-east-1
+  ledger-platform:env: dev
+  ledger-platform:vpcCidr: 10.20.0.0/16
+  ledger-platform:azCount: 2
+  ledger-platform:natGateways: 1          # one shared NAT: cheaper, single-AZ egress risk accepted
+  ledger-platform:dbInstanceClass: db.t4g.micro
+  ledger-platform:dbMultiAz: false
+  ledger-platform:dbDeletionProtection: false
+  ledger-platform:dbBackupRetentionDays: 1
+  ledger-platform:apiDesiredCount: 1
+  ledger-platform:apiCpu: 256
+  ledger-platform:apiMemory: 512
+  ledger-platform:githubRepo: OWNER/platform-lab   # TODO: set to your GitHub owner/repo
+  ledger-platform:createGithubOidcProvider: true  # only one per AWS account

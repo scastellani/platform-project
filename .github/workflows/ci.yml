@@ -1,0 +1,119 @@
+name: ci
+
+# Runs on PRs AND on the merge queue (merge_group): the queue re-tests each PR on top of
+# everything ahead of it, so two individually-green PRs can't combine into a red main.
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ledger:
+    name: ledger service (lint, audit, test)
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: services/ledger } }
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: ledger, POSTGRES_PASSWORD: ledger, POSTGRES_DB: ledger_test }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ledger" --health-interval 5s --health-retries 10
+    env:
+      LEDGER_DATABASE_URL: postgresql+psycopg://ledger:ledger@localhost:5432/ledger_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with: { enable-cache: true }
+      - run: uv sync --frozen
+      - name: lint (incl. bandit security rules via ruff S)
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: dependency vulnerability audit
+        run: uv export --frozen --no-dev --no-hashes --no-emit-project -o /tmp/req.txt && uv run pip-audit -r /tmp/req.txt --strict
+      - name: migrations render as SQL (reviewable)
+        run: uv run alembic upgrade head --sql > /dev/null
+      - name: tests (real Postgres, Temporal test server)
+        run: uv run pytest -q
+
+  infra:
+    name: infra + policy (unit tests, no AWS)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with: { enable-cache: true }
+      - name: policy pack
+        working-directory: policy
+        run: uv sync --frozen && uv run ruff check . && uv run pytest -q
+      - name: pulumi program (mocked) + passes its own policy pack
+        working-directory: infra
+        run: uv sync --frozen && uv run ruff check . && uv run pytest -q
+
+  observability:
+    name: alerts & SLOs as code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: generated SLO rules are up to date
+        run: python3 scripts/gen_slo_rules.py --check
+      - name: promtool check config + rule unit tests
+        run: |
+          docker run --rm -v "$PWD/deploy/local/prometheus:/etc/prometheus:ro" \
+            --entrypoint promtool prom/prometheus:v3.1.0 check config /etc/prometheus/prometheus.yml
+          docker run --rm -v "$PWD/deploy/local/prometheus:/p:ro" -w /p/tests \
+            --entrypoint promtool prom/prometheus:v3.1.0 test rules slo_alerts_test.yml
+      - name: amtool check-config
+        run: |
+          docker run --rm -v "$PWD/deploy/local/alertmanager:/a:ro" \
+            --entrypoint amtool prom/alertmanager:v0.28.0 check-config /a/alertmanager.yml
+      - name: dashboards are valid JSON
+        run: for f in deploy/local/grafana/dashboards/*.json; do python3 -m json.tool "$f" > /dev/null; done
+
+  image:
+    name: container image (build + scan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: services/ledger
+          load: true
+          tags: ledger:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: image runs as non-root
+        run: test "$(docker inspect -f '{{.Config.User}}' ledger:ci)" = "10001:10001"
+      - name: trivy (fail on fixable HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ledger:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  secrets:
+    name: secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+
+  # ONE stable required status check for branch protection, however many jobs exist above.
+  ci-ok:
+    if: always()
+    needs: [ledger, infra, observability, image, secrets]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "false" ]

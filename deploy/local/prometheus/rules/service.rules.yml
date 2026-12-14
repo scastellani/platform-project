@@ -1,0 +1,37 @@
+# Hand-written alerts. SLO burn alerts (symptoms) are in slo.rules.yml (generated).
+# Rule of thumb: PAGE on symptoms users feel; TICKET on causes that will become symptoms.
+groups:
+  - name: ledger-service
+    rules:
+      - alert: LedgerApiDown
+        expr: up{job="ledger-api"} == 0
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: "Ledger API target is down"
+          runbook: docs/runbooks/bad-deploy.md
+
+      - alert: LedgerDbPoolSaturated
+        # Cause, not symptom: page only if it turns into SLO burn; ticket so it gets fixed.
+        expr: ledger_db_pool_checked_out / ledger_db_pool_capacity > 0.9
+        for: 2m
+        labels: { severity: ticket }
+        annotations:
+          summary: "DB connection pool >90% utilised for 2m"
+          runbook: docs/runbooks/db-pool-exhaustion.md
+
+      - alert: LedgerDbPoolTimeouts
+        expr: increase(ledger_db_pool_timeouts_total[5m]) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "Requests are failing to get a DB connection (503s)"
+          runbook: docs/runbooks/db-pool-exhaustion.md
+
+      - alert: TemporalWorkerDown
+        # Async transfers queue (durably) but don't progress while no worker polls.
+        expr: up{job="ledger-worker"} == 0
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "No Temporal worker is scraping; async transfers are stalled"
+          runbook: docs/runbooks/saga-stuck.md

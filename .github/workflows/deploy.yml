@@ -1,0 +1,57 @@
+name: deploy
+
+# Build ONCE, promote the SAME image: dev automatically, prod behind a human approval
+# (the `production` GitHub Environment's required reviewers = the release gate).
+# AWS access is via OIDC: no AWS keys exist in GitHub. Each environment's role trusts only
+# `repo:<owner>/<repo>:environment:<env>` tokens (see infra/github_oidc.py).
+#
+# Inert until configured: set the per-environment variables listed in docs/repo-settings.md
+# (they come from `pulumi stack output`). Until DEPLOY_ROLE_ARN is set, deploy jobs skip.
+#
+# Deploy != release: new behaviour ships dark behind a feature flag and is released by
+# flipping the flag (PUT /flags/<key>), with no deploy.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false  # never cancel a deploy halfway
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: services/ledger
+          platforms: linux/arm64  # matches the Fargate task's runtime_platform
+          tags: ledger:${{ steps.meta.outputs.tag }}
+          outputs: type=docker,dest=/tmp/image.tar
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: actions/upload-artifact@v4
+        with: { name: image, path: /tmp/image.tar, retention-days: 7 }
+
+  deploy-dev:
+    needs: build
+    uses: ./.github/workflows/deploy-env.yml
+    with: { environment: dev, tag: "${{ needs.build.outputs.tag }}" }
+    permissions: { contents: read, id-token: write }
+
+  deploy-prod:
+    needs: [build, deploy-dev]
+    uses: ./.github/workflows/deploy-env.yml
+    with: { environment: production, tag: "${{ needs.build.outputs.tag }}" }
+    permissions: { contents: read, id-token: write }

@@ -1,0 +1,76 @@
+name: deploy-env
+
+# Reusable: deploy one already-built image to one environment.
+#   push image -> register task def -> run migrations as a one-off task -> rolling update
+#   -> wait for stability (ECS circuit breaker auto-rolls-back) -> smoke test /ready
+
+on:
+  workflow_call:
+    inputs:
+      environment: { type: string, required: true }
+      tag: { type: string, required: true }
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    if: ${{ vars.DEPLOY_ROLE_ARN != '' }}
+    permissions:
+      contents: read
+      id-token: write  # lets the job request a GitHub OIDC token
+    env:
+      IMAGE: ${{ vars.ECR_REPOSITORY_URL }}:${{ inputs.tag }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: gha-${{ inputs.environment }}-${{ github.run_id }}
+      - uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: actions/download-artifact@v4
+        with: { name: image, path: /tmp }
+      - name: push image (immutable tag = git SHA)
+        run: |
+          docker load -i /tmp/image.tar
+          docker tag "ledger:${{ inputs.tag }}" "$IMAGE"
+          docker push "$IMAGE"
+
+      - name: register task definition revision with the new image
+        id: td
+        run: |
+          aws ecs describe-task-definition --task-definition "${{ vars.TASK_FAMILY }}" \
+            --query taskDefinition > td.json
+          jq --arg img "$IMAGE" '
+            .containerDefinitions |= map(if .name == "api" then .image = $img else . end)
+            | del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+                  .compatibilities, .registeredAt, .registeredBy)' td.json > td-new.json
+          arn=$(aws ecs register-task-definition --cli-input-json file://td-new.json \
+            --query taskDefinition.taskDefinitionArn --output text)
+          echo "arn=$arn" >> "$GITHUB_OUTPUT"
+
+      - name: run migrations (one-off task, must exit 0 before any new code takes traffic)
+        run: |
+          task=$(aws ecs run-task --cluster "${{ vars.ECS_CLUSTER }}" \
+            --task-definition "${{ steps.td.outputs.arn }}" --launch-type FARGATE \
+            --network-configuration "awsvpcConfiguration={subnets=[${{ vars.PRIVATE_SUBNETS }}],securityGroups=[${{ vars.TASK_SG }}],assignPublicIp=DISABLED}" \
+            --overrides '{"containerOverrides":[{"name":"api","command":["alembic","upgrade","head"]}]}' \
+            --query 'tasks[0].taskArn' --output text)
+          aws ecs wait tasks-stopped --cluster "${{ vars.ECS_CLUSTER }}" --tasks "$task"
+          code=$(aws ecs describe-tasks --cluster "${{ vars.ECS_CLUSTER }}" --tasks "$task" \
+            --query 'tasks[0].containers[0].exitCode' --output text)
+          echo "migration exit code: $code"; test "$code" = "0"
+
+      - name: rolling update + wait for stability
+        run: |
+          aws ecs update-service --cluster "${{ vars.ECS_CLUSTER }}" \
+            --service "${{ vars.ECS_SERVICE }}" --task-definition "${{ steps.td.outputs.arn }}" > /dev/null
+          aws ecs wait services-stable --cluster "${{ vars.ECS_CLUSTER }}" \
+            --services "${{ vars.ECS_SERVICE }}"
+
+      - name: smoke test
+        run: |
+          for _ in $(seq 1 10); do
+            curl -fsS "http://${{ vars.ALB_DNS }}/ready" && exit 0; sleep 6
+          done
+          echo "::error::/ready never returned 200"; exit 1

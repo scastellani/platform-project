@@ -1,0 +1,5 @@
+# Every change is reviewed; infra, pipelines and policy need the platform owner.
+*                 @OWNER
+/infra/           @OWNER
+/policy/          @OWNER
+/.github/         @OWNER

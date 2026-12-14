@@ -1,0 +1,8 @@
+name: ledger-platform
+description: AWS infrastructure for the ledger service (VPC, RDS, ECS Fargate, ALB, ECR, GitHub OIDC).
+runtime:
+  name: python
+  options:
+    toolchain: uv
+# State backend is NOT the Pulumi service by default here: `pulumi login s3://<bucket>`
+# gives remote state with locking in an account you control. See infra/README.md.

@@ -1,0 +1,24 @@
+# Python / tooling
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Local env & secrets (never commit)
+.env
+.env.*
+!.env.example
+
+# Pulumi local state / per-user files
+infra/.pulumi/
+
+# Personal interview prep: kept OUT of the public repo
+notes/
+*.pdf
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

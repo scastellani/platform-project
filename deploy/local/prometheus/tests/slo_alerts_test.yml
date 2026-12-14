@@ -1,0 +1,57 @@
+# Unit tests for alert rules:  promtool test rules deploy/local/prometheus/tests/*.yml
+# (run in CI via the prom/prometheus image). Alerts are code; code gets tests.
+rule_files:
+  - ../rules/slo.rules.yml
+  - ../rules/service.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Healthy: 10 req/s, 0.05% slower than 300ms (half the budget). Nothing should fire.
+  - interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_count{job="ledger-api",route="/transfers",method="POST"}'
+        values: '0+600x120'
+      - series: 'http_request_duration_seconds_bucket{job="ledger-api",route="/transfers",method="POST",le="0.3"}'
+        values: '0+599.7x120'
+      - series: 'http_requests_total{job="ledger-api",route="/transfers",method="POST",status="201"}'
+        values: '0+600x120'
+      - series: 'up{job="ledger-api"}'
+        values: '1x120'
+    alert_rule_test:
+      - { eval_time: 90m, alertname: LedgerLatencySLOFastBurn, exp_alerts: [] }
+      - { eval_time: 90m, alertname: LedgerLatencySLOSlowBurn, exp_alerts: [] }
+      - { eval_time: 90m, alertname: LedgerAvailabilitySLOFastBurn, exp_alerts: [] }
+      - { eval_time: 90m, alertname: LedgerApiDown, exp_alerts: [] }
+
+  # Incident: half of all requests are slow (e.g. DB pool exhausted). Must page fast.
+  - interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_count{job="ledger-api",route="/transfers",method="POST"}'
+        values: '0+600x120'
+      - series: 'http_request_duration_seconds_bucket{job="ledger-api",route="/transfers",method="POST",le="0.3"}'
+        values: '0+300x120'
+    alert_rule_test:
+      # 1h window + 5m window both > 14.4x budget, held for 1m -> fires within minutes.
+      - eval_time: 10m
+        alertname: LedgerLatencySLOFastBurn
+        exp_alerts:
+          - exp_labels: { severity: page, slo: latency }
+            exp_annotations:
+              summary: "latency SLO burning at >14.4x over 1h and 5m"
+              description: "SLO: 99.9% of ledger API requests complete in under 300ms. At this rate the 30-day error budget is gone in 2.1 days."
+              runbook: docs/runbooks/slo-burn.md
+
+  # API target down for >1m pages.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="ledger-api"}'
+        values: '1 1 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LedgerApiDown
+        exp_alerts:
+          - exp_labels: { severity: page, job: ledger-api }
+            exp_annotations:
+              summary: "Ledger API target is down"
+              runbook: docs/runbooks/bad-deploy.md
