@@ -3,12 +3,12 @@ name = "ledger-infra"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "pulumi>=3.140,<4",
+    "pulumi>=3.281.0,<4",
     "pulumi-aws>=6.60,<7",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8.3", "ruff>=0.8"]
+dev = ["pytest>=8.3", "ruff>=0.17.8"]
 
 [tool.uv]
 package = false
